@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-05
+
+### Added
+- OpenAI-compatible endpoint for the Even App "Custom Agent" (`GET /v1/models`, `POST /v1/chat/completions`) on 127.0.0.1:3436, exposed by Caddy at `/even/*`.
+- Each question forwarded to C4 (channel `even-ai`, endpoint `glasses`, session group `glasses`); `scripts/send.js` delivers the agent's reply over loopback.
+- FIFO pending queue, reply timeout with a persisted late-reply list shown with the next question.
+- `stream_mode` (`auto` / `force` / `off`) SSE experiment switch.
+- Probe log (`logs/probe.jsonl`) for measuring the app's request behaviour.
+
+### Upgrade Notes
+
+Initial release. For fresh installation:
+
+```bash
+zylos add even-ai
+```
+
+No migration required.
