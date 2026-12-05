@@ -36,7 +36,7 @@ http_routes:
     strip_prefix: /even
 
 upgrade:
-  repo: zz-howard/zylos-even-ai
+  repo: zylos-ai/zylos-even-ai
   branch: main
 
 config:

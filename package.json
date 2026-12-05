@@ -8,13 +8,13 @@
     "start": "node src/index.js",
     "test": "node --test test/*.test.js"
   },
-  "homepage": "https://github.com/zz-howard/zylos-even-ai#readme",
+  "homepage": "https://github.com/zylos-ai/zylos-even-ai#readme",
   "bugs": {
-    "url": "https://github.com/zz-howard/zylos-even-ai/issues"
+    "url": "https://github.com/zylos-ai/zylos-even-ai/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zz-howard/zylos-even-ai.git"
+    "url": "git+https://github.com/zylos-ai/zylos-even-ai.git"
   },
   "keywords": [
     "zylos",
