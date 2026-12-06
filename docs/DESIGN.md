@@ -13,6 +13,10 @@ documented; the probe log exists to measure them.
 
 ## Flow
 
+The public `/even` prefix is an exception to the component template's default
+`/even-ai` prefix. It preserves the URL already configured in the Even App
+and does not conflict with other component routes.
+
 ```
 Even App ──HTTPS──> Caddy /even/* (strip_prefix) ──> 127.0.0.1:3436
    POST /v1/chat/completions
