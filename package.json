@@ -1,6 +1,6 @@
 {
   "name": "zylos-even-ai",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Even Realities G2 glasses channel: bridges the Even App Custom Agent endpoint to the Zylos agent via C4",
   "type": "module",
   "main": "src/index.js",

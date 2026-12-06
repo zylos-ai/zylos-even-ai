@@ -1,6 +1,6 @@
 ---
 name: even-ai
-version: 0.1.0
+version: 0.1.1
 description: >-
   Even Realities G2 glasses channel: the Even App "Custom Agent" calls an
   OpenAI-compatible endpoint served by this component, and each spoken
