@@ -87,6 +87,9 @@ node ~/zylos/.claude/skills/even-ai/scripts/session-group.js glasses
 
 ## Operator notes
 
+- The public `/even` prefix is a component routing exception to the template's
+  default `/even-ai` prefix. It preserves the URL already configured in the
+  Even App and does not conflict with other component routes.
 - Even App > Custom Agent: public routes `https://<domain>/even/v1/models`
   and `https://<domain>/even/v1/chat/completions` (enter the base or full URL,
   whichever the app asks for); token = `token` in config.json.

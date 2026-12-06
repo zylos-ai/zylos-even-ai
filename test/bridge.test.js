@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createBridge } from '../src/lib/bridge.js';
+import { createBridge, PROGRESS_INTERVAL_MS } from '../src/lib/bridge.js';
 
 const TOKEN = 'public-token-for-tests-0123456789abcdef';
 const INTERNAL = 'internal-token-for-tests-0123456789abcdef';
@@ -25,15 +26,18 @@ async function startBridge(t, overrides = {}) {
   });
   const server = http.createServer(bridge.handle);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => {
-    server.closeAllConnections();
-    server.close();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+  t.after(async () => {
+    await new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+    await fs.promises.rm(dataDir, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   return {
     config,
     dataDir,
+    server,
     forwardedCount: n => new Promise(resolve => {
       const check = () => (forwarded.length >= n ? resolve() : waiters.push(check));
       check();
@@ -51,6 +55,12 @@ async function startBridge(t, overrides = {}) {
       headers: { 'X-Internal-Token': INTERNAL, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
     })).json(),
+    stream: signal => fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'openclaw', messages: [{ role: 'user', content: 'question' }], stream: true }),
+      signal,
+    }),
     fetch: (p, init) => fetch(`${base}${p}`, init),
   };
 }
@@ -63,6 +73,101 @@ test('auth rejects a bad token on public and internal routes', async t => {
     method: 'POST', headers: { 'X-Internal-Token': 'wrong' }, body: '{"text":"x"}',
   });
   assert.equal(internal.status, 401);
+});
+
+test('successful and unauthorized responses carry the noindex header', async t => {
+  const b = await startBridge(t);
+  for (const [token, status] of [[TOKEN, 200], ['wrong', 401]]) {
+    const response = await b.fetch('/v1/models', { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
+    await response.body.cancel();
+  }
+});
+
+test('robots.txt disallows all crawlers', async t => {
+  const b = await startBridge(t);
+  const response = await b.fetch('/robots.txt');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(await response.text(), 'User-agent: *\nDisallow: /\n');
+});
+
+test('SSE responds with streaming and noindex headers', { timeout: 1000 }, async t => {
+  const b = await startBridge(t);
+  const response = await b.stream();
+  try {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'text/event-stream');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-accel-buffering'), 'no');
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(response.headers.get('content-encoding'), null);
+  } finally {
+    await response.body.cancel();
+  }
+});
+
+test('the first SSE event acknowledges the question before a reply arrives', { timeout: 1000 }, async t => {
+  const b = await startBridge(t);
+  const response = await b.stream();
+  let text = '';
+  for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
+    text += part;
+    if (text.includes('\n\n')) break;
+  }
+  assert.ok(text.includes('\n\n'));
+  const firstEvent = text.split('\n\n')[0];
+  assert.ok(firstEvent.startsWith('data: '));
+  const chunk = JSON.parse(firstEvent.slice('data: '.length));
+  assert.equal(chunk.object, 'chat.completion.chunk');
+  assert.equal(chunk.model, 'openclaw');
+  assert.deepEqual(chunk.choices, [
+    { index: 0, delta: { role: 'assistant', content: '· 收到，处理中\n' }, finish_reason: null },
+  ]);
+});
+
+test('an SSE client disconnect clears its reply timeout and progress interval', { timeout: 1000 }, async t => {
+  const b = await startBridge(t, { reply_timeout_seconds: 41 });
+  const startTimeout = t.mock.method(globalThis, 'setTimeout');
+  const startInterval = t.mock.method(globalThis, 'setInterval');
+  const stopTimeout = t.mock.method(globalThis, 'clearTimeout');
+  const stopInterval = t.mock.method(globalThis, 'clearInterval');
+  const controller = new AbortController();
+  const incoming = once(b.server, 'request');
+  await b.stream(controller.signal);
+  const [, serverResponse] = await incoming;
+
+  const timeout = startTimeout.mock.calls.find(call => call.arguments[1] === 41_000)?.result;
+  const interval = startInterval.mock.calls.find(call => call.arguments[1] === PROGRESS_INTERVAL_MS)?.result;
+  t.after(() => {
+    clearTimeout(timeout);
+    clearInterval(interval);
+  });
+  assert.ok(timeout);
+  assert.ok(interval);
+  assert.equal(stopTimeout.mock.calls.some(call => call.arguments[0] === timeout), false);
+  assert.equal(stopInterval.mock.calls.some(call => call.arguments[0] === interval), false);
+
+  const closed = once(serverResponse, 'close');
+  controller.abort();
+  await closed;
+  assert.ok(stopTimeout.mock.calls.some(call => call.arguments[0] === timeout));
+  assert.ok(stopInterval.mock.calls.some(call => call.arguments[0] === interval));
+});
+
+test('internal replies reject either Caddy forwarding header even with a valid token', async t => {
+  const b = await startBridge(t);
+  for (const forwarded of [{ 'X-Forwarded-For': '192.0.2.1' }, { 'X-Forwarded-Prefix': '/even' }]) {
+    const response = await b.fetch('/internal/reply', {
+      method: 'POST',
+      headers: { 'X-Internal-Token': INTERNAL, 'Content-Type': 'application/json', ...forwarded },
+      body: JSON.stringify({ text: 'answer' }),
+    });
+    assert.equal(response.status, 404, Object.keys(forwarded)[0]);
+    await response.body.cancel();
+  }
+  assert.deepEqual(await b.reply('answer'), { ok: true, delivered: 'late' });
 });
 
 test('a reply resolves the oldest open pending request', async t => {

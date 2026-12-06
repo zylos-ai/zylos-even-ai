@@ -2,10 +2,10 @@
  * Inbound message assembly for C4 (channel-standards.md 11.6).
  *
  *   [Even G2]
+ *   (reply hint for the agent)
  *   <current-message>
  *   <owner name> said: <text>
  *   </current-message>
- *   (reply hint for the agent)
  *
  * The glasses have a single private conversation, so there is no DM/GROUP
  * suffix and no context blocks. C4 appends the reply route when it delivers
@@ -38,5 +38,5 @@ export function escapeXml(text) {
  * @returns {string}
  */
 export function formatMessage({ userName, text }) {
-  return `[${CHANNEL_TAG}]\n<current-message>\n${escapeXml(userName)} said: ${escapeXml(text)}\n</current-message>\n${REPLY_HINT}`;
+  return `[${CHANNEL_TAG}]\n${REPLY_HINT}\n<current-message>\n${escapeXml(userName)} said: ${escapeXml(text)}\n</current-message>`;
 }
