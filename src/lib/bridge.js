@@ -4,12 +4,11 @@
  * Public (bearer token):  GET /v1/models, POST /v1/chat/completions
  * Loopback (internal token): POST /internal/reply, used by scripts/send.js
  *
- * Every question waits in a FIFO queue. An entry stays in the queue until the
- * agent's reply for it arrives, even after its HTTP request was answered by a
- * timeout or the client went away (entry.open = false). Each reply takes the
- * oldest entry: if that request is still open it gets the reply, otherwise the
- * reply goes to the persisted late list, which is prepended to the next
- * successful response.
+ * Every open question waits in a queue. A reply goes to the newest open
+ * request; if none is open (it timed out or the client went away) the reply
+ * goes to the persisted late list, which is prepended to the next successful
+ * response. Closed requests leave the queue, so a missed or extra agent reply
+ * cannot shift the pairing of later ones.
  */
 
 import crypto from 'node:crypto';
@@ -119,8 +118,8 @@ export function createBridge({ getConfig, dataDir, forward }) {
   }
 
   function handleReply(text) {
-    const entry = queue.shift();
-    if (entry?.open) {
+    const entry = queue.pop();
+    if (entry) {
       entry.finish('replied', text);
       return 'request';
     }
@@ -163,6 +162,8 @@ export function createBridge({ getConfig, dataDir, forward }) {
     entry.finish = (outcome, content) => {
       if (!entry.open) return;
       entry.open = false;
+      const index = queue.indexOf(entry);
+      if (index >= 0) queue.splice(index, 1);
       clearTimeout(timer);
       clearInterval(ticker);
       const elapsed = Date.now() - started;
@@ -205,9 +206,6 @@ export function createBridge({ getConfig, dataDir, forward }) {
 
     forward(formatMessage({ userName: config.owner_name || 'owner', text }), notice => {
       if (notice === null) return; // Core stored it: the agent will answer
-      // Nothing will answer this entry: drop it so it cannot take another reply.
-      const index = queue.indexOf(entry);
-      if (index >= 0) queue.splice(index, 1);
       entry.finish('rejected', notice);
     });
   }

@@ -170,18 +170,6 @@ test('internal replies reject either Caddy forwarding header even with a valid t
   assert.deepEqual(await b.reply('answer'), { ok: true, delivered: 'late' });
 });
 
-test('a reply resolves the oldest open pending request', async t => {
-  const b = await startBridge(t);
-  const first = b.ask('first question');
-  await b.forwardedCount(1);
-  const second = b.ask('second question');
-  await b.forwardedCount(2);
-  assert.deepEqual(await b.reply('answer one'), { ok: true, delivered: 'request' });
-  assert.equal(await first, 'answer one');
-  assert.deepEqual(await b.reply('answer two'), { ok: true, delivered: 'request' });
-  assert.equal(await second, 'answer two');
-});
-
 test('timeout goes to the late list, which is prepended to the next response and cleared', async t => {
   const b = await startBridge(t, { reply_timeout_seconds: 0.2 });
   assert.equal(await b.ask('slow question'), '还在处理，结果会在你下次提问时一起给你。');
@@ -196,4 +184,32 @@ test('timeout goes to the late list, which is prepended to the next response and
   assert.equal(await next, '上次的结果：slow answer\n\nnext answer');
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(JSON.parse(fs.readFileSync(latePath, 'utf8')), []);
+});
+
+test('a missed reply does not shift the pairing of later questions', async t => {
+  const b = await startBridge(t, { reply_timeout_seconds: 0.2 });
+  assert.equal(await b.ask('question with a missed reply'), '还在处理，结果会在你下次提问时一起给你。');
+  b.config.reply_timeout_seconds = 30;
+  for (const n of [1, 2, 3]) {
+    const answer = b.ask(`question ${n}`);
+    await b.forwardedCount(n + 1);
+    assert.deepEqual(await b.reply(`answer ${n}`), { ok: true, delivered: 'request' });
+    assert.equal(await answer, `answer ${n}`);
+  }
+});
+
+test('overlap: the older reply answers the newer question and the newer reply becomes late', async t => {
+  const b = await startBridge(t, { reply_timeout_seconds: 0.2 });
+  assert.equal(await b.ask('first question'), '还在处理，结果会在你下次提问时一起给你。');
+  b.config.reply_timeout_seconds = 30;
+  const second = b.ask('second question');
+  await b.forwardedCount(2);
+  assert.deepEqual(await b.reply('first answer'), { ok: true, delivered: 'request' });
+  assert.equal(await second, 'first answer');
+  assert.deepEqual(await b.reply('second answer'), { ok: true, delivered: 'late' });
+
+  const third = b.ask('third question');
+  await b.forwardedCount(3);
+  await b.reply('third answer');
+  assert.equal(await third, '上次的结果：second answer\n\nthird answer');
 });
