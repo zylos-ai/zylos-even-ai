@@ -9,7 +9,8 @@
  * timeout or the client went away (entry.open = false). Each reply takes the
  * oldest entry: if that request is still open it gets the reply, otherwise the
  * reply goes to the persisted late list, which is prepended to the next
- * successful response.
+ * successful response. A closed entry whose reply never arrives is abandoned
+ * after CLOSED_ENTRY_TTL_MS, so one missed reply cannot misalign later ones.
  */
 
 import crypto from 'node:crypto';
@@ -22,6 +23,7 @@ export const TIMEOUT_TEXT = '还在处理，结果会在你下次提问时一起
 export const LATE_PREFIX = '上次的结果：';
 export const STREAM_FIRST = '· 收到，处理中\n';
 export const PROGRESS_INTERVAL_MS = 3000;
+export const CLOSED_ENTRY_TTL_MS = 5 * 60 * 1000;
 const MAX_BODY_BYTES = 1024 * 1024;
 const PROBE_HEADER_VALUES = ['content-type', 'accept', 'x-openclaw-agent-id', 'content-length'];
 
@@ -97,7 +99,7 @@ export function createBridge({ getConfig, dataDir, forward }) {
   const probePath = path.join(dataDir, 'logs', 'probe.jsonl');
   fs.mkdirSync(path.dirname(probePath), { recursive: true });
 
-  const queue = [];
+  let queue = [];
   let late = [];
   try {
     if (fs.existsSync(latePath)) late = JSON.parse(fs.readFileSync(latePath, 'utf8'));
@@ -119,6 +121,8 @@ export function createBridge({ getConfig, dataDir, forward }) {
   }
 
   function handleReply(text) {
+    const now = Date.now();
+    queue = queue.filter(e => e.open || now - e.closedAt <= CLOSED_ENTRY_TTL_MS);
     const entry = queue.shift();
     if (entry?.open) {
       entry.finish('replied', text);
@@ -163,6 +167,7 @@ export function createBridge({ getConfig, dataDir, forward }) {
     entry.finish = (outcome, content) => {
       if (!entry.open) return;
       entry.open = false;
+      entry.closedAt = Date.now();
       clearTimeout(timer);
       clearInterval(ticker);
       const elapsed = Date.now() - started;

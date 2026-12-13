@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createBridge, PROGRESS_INTERVAL_MS } from '../src/lib/bridge.js';
+import { createBridge, CLOSED_ENTRY_TTL_MS, PROGRESS_INTERVAL_MS } from '../src/lib/bridge.js';
 
 const TOKEN = 'public-token-for-tests-0123456789abcdef';
 const INTERNAL = 'internal-token-for-tests-0123456789abcdef';
@@ -196,4 +196,28 @@ test('timeout goes to the late list, which is prepended to the next response and
   assert.equal(await next, '上次的结果：slow answer\n\nnext answer');
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(JSON.parse(fs.readFileSync(latePath, 'utf8')), []);
+});
+
+test('a closed request whose reply never came is dropped, so later replies pair correctly again', async t => {
+  const b = await startBridge(t, { reply_timeout_seconds: 0.2 });
+  assert.equal(await b.ask('question with a missed reply'), '还在处理，结果会在你下次提问时一起给你。');
+  const realNow = Date.now.bind(Date);
+  t.mock.method(Date, 'now', () => realNow() + CLOSED_ENTRY_TTL_MS + 1000);
+
+  b.config.reply_timeout_seconds = 30;
+  const next = b.ask('next question');
+  await b.forwardedCount(2);
+  assert.deepEqual(await b.reply('next answer'), { ok: true, delivered: 'request' });
+  assert.equal(await next, 'next answer');
+});
+
+test('a reply for a just-closed request is still late when the next question is already open', async t => {
+  const b = await startBridge(t, { reply_timeout_seconds: 0.2 });
+  assert.equal(await b.ask('first question'), '还在处理，结果会在你下次提问时一起给你。');
+  b.config.reply_timeout_seconds = 30;
+  const second = b.ask('second question');
+  await b.forwardedCount(2);
+  assert.deepEqual(await b.reply('first answer'), { ok: true, delivered: 'late' });
+  assert.deepEqual(await b.reply('second answer'), { ok: true, delivered: 'request' });
+  assert.equal(await second, '上次的结果：first answer\n\nsecond answer');
 });

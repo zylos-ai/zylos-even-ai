@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Reply pairing now recovers after a missed agent reply: a closed request whose reply has not arrived within 5 minutes is dropped from the queue instead of shifting every later reply by one until restart. ([#3](https://github.com/zylos-ai/zylos-even-ai/issues/3))
+
 ## [0.1.1] - 2026-12-06
 
 ### Fixed
