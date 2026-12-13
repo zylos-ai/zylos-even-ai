@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Reply pairing now recovers after a missed agent reply: a closed request whose reply has not arrived within 5 minutes is dropped from the queue instead of shifting every later reply by one until restart. ([#3](https://github.com/zylos-ai/zylos-even-ai/issues/3))
+- Reply pairing no longer breaks for good after one missed or extra agent reply: each reply now goes to the newest open request, and closed requests leave the queue. If the owner asks the next question before the previous reply arrives, that reply is shown as the answer to the newer question and the newer question's own reply appears as a late reply with the next question. ([#3](https://github.com/zylos-ai/zylos-even-ai/issues/3))
 
 ## [0.1.1] - 2026-12-06
 

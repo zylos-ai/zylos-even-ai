@@ -4,13 +4,11 @@
  * Public (bearer token):  GET /v1/models, POST /v1/chat/completions
  * Loopback (internal token): POST /internal/reply, used by scripts/send.js
  *
- * Every question waits in a FIFO queue. An entry stays in the queue until the
- * agent's reply for it arrives, even after its HTTP request was answered by a
- * timeout or the client went away (entry.open = false). Each reply takes the
- * oldest entry: if that request is still open it gets the reply, otherwise the
- * reply goes to the persisted late list, which is prepended to the next
- * successful response. A closed entry whose reply never arrives is abandoned
- * after CLOSED_ENTRY_TTL_MS, so one missed reply cannot misalign later ones.
+ * Every open question waits in a queue. A reply goes to the newest open
+ * request; if none is open (it timed out or the client went away) the reply
+ * goes to the persisted late list, which is prepended to the next successful
+ * response. Closed requests leave the queue, so a missed or extra agent reply
+ * cannot shift the pairing of later ones.
  */
 
 import crypto from 'node:crypto';
@@ -23,7 +21,6 @@ export const TIMEOUT_TEXT = '还在处理，结果会在你下次提问时一起
 export const LATE_PREFIX = '上次的结果：';
 export const STREAM_FIRST = '· 收到，处理中\n';
 export const PROGRESS_INTERVAL_MS = 3000;
-export const CLOSED_ENTRY_TTL_MS = 5 * 60 * 1000;
 const MAX_BODY_BYTES = 1024 * 1024;
 const PROBE_HEADER_VALUES = ['content-type', 'accept', 'x-openclaw-agent-id', 'content-length'];
 
@@ -99,7 +96,7 @@ export function createBridge({ getConfig, dataDir, forward }) {
   const probePath = path.join(dataDir, 'logs', 'probe.jsonl');
   fs.mkdirSync(path.dirname(probePath), { recursive: true });
 
-  let queue = [];
+  const queue = [];
   let late = [];
   try {
     if (fs.existsSync(latePath)) late = JSON.parse(fs.readFileSync(latePath, 'utf8'));
@@ -121,10 +118,8 @@ export function createBridge({ getConfig, dataDir, forward }) {
   }
 
   function handleReply(text) {
-    const now = Date.now();
-    queue = queue.filter(e => e.open || now - e.closedAt <= CLOSED_ENTRY_TTL_MS);
-    const entry = queue.shift();
-    if (entry?.open) {
+    const entry = queue.pop();
+    if (entry) {
       entry.finish('replied', text);
       return 'request';
     }
@@ -167,7 +162,8 @@ export function createBridge({ getConfig, dataDir, forward }) {
     entry.finish = (outcome, content) => {
       if (!entry.open) return;
       entry.open = false;
-      entry.closedAt = Date.now();
+      const index = queue.indexOf(entry);
+      if (index >= 0) queue.splice(index, 1);
       clearTimeout(timer);
       clearInterval(ticker);
       const elapsed = Date.now() - started;
@@ -210,9 +206,6 @@ export function createBridge({ getConfig, dataDir, forward }) {
 
     forward(formatMessage({ userName: config.owner_name || 'owner', text }), notice => {
       if (notice === null) return; // Core stored it: the agent will answer
-      // Nothing will answer this entry: drop it so it cannot take another reply.
-      const index = queue.indexOf(entry);
-      if (index >= 0) queue.splice(index, 1);
       entry.finish('rejected', notice);
     });
   }

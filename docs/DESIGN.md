@@ -27,13 +27,15 @@ Agent ──c4-send even-ai glasses──> scripts/send.js
       -> oldest queue entry: still open -> its response; closed -> late list
 ```
 
-- **Queue.** An entry leaves the queue only when its reply arrives (or C4
-  rejects the message, since then no reply will come). After a timeout or a
-  client disconnect the entry is closed but stays queued, so its eventual reply
-  lands in the late list instead of answering a newer question. A closed entry
-  whose reply has not arrived within 5 minutes of closing is dropped the next
-  time a reply arrives, so one missed reply does not shift the pairing for
-  good; a reply later than that goes to the oldest remaining entry.
+- **Queue.** Only open requests are queued; a request leaves the queue when it
+  is answered, times out, the client disconnects, or C4 rejects the message.
+  Each reply goes to the newest open request; if none is open it goes to the
+  late list. Pairing therefore self-heals: one missed or extra agent reply
+  never shifts later replies. Trade-off: if the owner asks question N before
+  the reply to question N-1 arrives, that reply is shown as the answer to
+  question N, and question N's own reply then finds no open request and is
+  shown with the next question as a late reply. Nothing is lost; only the
+  order and labelling differ.
 - **Late list.** `late-replies.json` (atomic writes). Every 200 response
   prepends each late reply as `上次的结果：<text>\n\n`, oldest first, and removes
   those entries once the response has been written.

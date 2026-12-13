@@ -69,8 +69,8 @@ EOF
 
 - Plain text only: no Markdown, no emoji, no lists with symbols.
 - Keep it under about 400 characters; conclusion first.
-- One reply per question. Each reply answers the oldest waiting question; a
-  reply for a question whose request already ended (timeout or the app gave
+- One reply per question. Each reply answers the newest waiting question; a
+  reply that finds no waiting question (timeout or the app gave
   up), and any extra send, is kept and shown with the next question as
   `上次的结果：...`.
 - Media is not supported: `send.js` rejects `[MEDIA:` messages.
